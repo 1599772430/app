@@ -6,7 +6,7 @@ on:
     branches: [ main ]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -14,15 +14,35 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Unzip ZeroClear source
+      - name: Expand source archive into repository
+        if: hashFiles('app/src/main/java/com/zeroclear/app/MainActivity.kt') == ''
         shell: bash
         run: |
-          rm -rf extracted
-          mkdir -p extracted
-          unzip -q "ZeroClear_RedmiK60_快捷构建版.zip" -d extracted
-          test -f extracted/ZeroClear_Android/settings.gradle.kts
-          test -f extracted/ZeroClear_Android/app/src/main/java/com/zeroclear/app/MainActivity.kt
+          set -euo pipefail
+          test -f "ZeroClear_RedmiK60_快捷构建版.zip"
+          cp README.md /tmp/zeroclear-root-README.md
+          rm -rf /tmp/zeroclear-source
+          mkdir -p /tmp/zeroclear-source
+          unzip -q "ZeroClear_RedmiK60_快捷构建版.zip" -d /tmp/zeroclear-source
+          cp -R /tmp/zeroclear-source/ZeroClear_Android/. .
+          cp /tmp/zeroclear-root-README.md README.md
+          mkdir -p docs
+          cp README.md docs/DEVELOPMENT.md
+          rm -rf /tmp/zeroclear-source
+          git rm -q "ZeroClear_RedmiK60_快捷构建版.zip"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Source tree already up to date"
+          else
+            git commit -m "source: expand ZeroClear Android project into repository"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -36,7 +56,6 @@ jobs:
           gradle-version: '8.9'
 
       - name: Unit tests and build signed release APK
-        working-directory: extracted/ZeroClear_Android
         run: gradle --no-daemon --console=plain testDebugUnitTest assembleRelease
 
       - name: Upload installable APK
@@ -44,7 +63,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ZeroClear-APK
-          path: extracted/ZeroClear_Android/app/build/outputs/apk/release/app-release.apk
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -53,6 +72,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ZeroClear-test-reports
-          path: extracted/ZeroClear_Android/app/build/reports/tests/testDebugUnitTest
+          path: app/build/reports/tests/testDebugUnitTest
           if-no-files-found: ignore
           retention-days: 7
